@@ -12,7 +12,7 @@
 // acknowledgement is ON the sign-in gate — pre-auth — so the one client that
 // needs the answer is the one client that can never read the source. This is
 // the same shape as the Edition problem (ADR 0009) and it takes the same
-// solution: a server-derived field on the world-readable `hostnames/{host}`
+// solution: a server-derived field on the field-allowlisted public `hostnames/{host}`
 // document, fetched by the resolver before mount.
 //
 // Server-side derivation, monotone and OR'd with an Admin override:

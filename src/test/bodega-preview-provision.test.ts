@@ -48,6 +48,15 @@ describe('Bodega postcard provisioner', () => {
     expect(formatBodegaPreviewPlan(plan)).toContain('already correct');
   });
 
+  it.each([
+    { privateEmail: 'private@example.test' },
+    { preview: { eventName: 'Public', memberEmails: ['private@example.test'] } },
+  ])('refuses legacy unapproved fields without planning an implicit migration (%j)', extra => {
+    const rows = liveRows();
+    rows[0] = { ...rows[0]!, data: { ...rows[0]!.data!, ...extra } };
+    expect(() => planBodegaPreviewProvisioning(rows)).toThrow('unapproved public fields');
+  });
+
   it('refuses a missing host rather than partially changing routing', () => {
     expect(() => planBodegaPreviewProvisioning(liveRows().slice(1))).toThrow('is missing');
   });

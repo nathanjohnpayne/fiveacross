@@ -35,7 +35,7 @@ let bootstrappedEventId: string | null = null;
  * precisely so an address can be resolved without the collection becoming a
  * directory of every Event (specs/hostnames-lookup.md). Runs UNAUTHENTICATED:
  * this happens before sign-in, which is the whole reason the collection is
- * world-readable.
+ * field-allowlisted public.
  *
  * `getDocFromServer`, not `getDoc`, and that distinction is load-bearing. A
  * plain `getDoc` may answer from Firestore's OWN cache, so offline or on a
@@ -86,7 +86,9 @@ function coerceHostnameDoc(d: Partial<HostnameDoc> | undefined, hostname: string
     slug: typeof d.slug === 'string' ? d.slug : undefined,
     isCanonical: typeof d.isCanonical === 'boolean' ? d.isCanonical : undefined,
     // The sign-in postcard's preview slice (#647). Optional and fail-soft like
-    // `slug`: a malformed or absent slice costs the card, never the Event.
+    // `slug`: malformed approved values or an absent slice cost the card.
+    // Unapproved raw field names are separately denied on anonymous reads by
+    // the whole-document Rules guard before this coercer receives a snapshot.
     preview: coerceEventPreview(d.preview),
   };
 }

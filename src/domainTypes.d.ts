@@ -777,7 +777,7 @@ export interface HostnameDoc {
    * (`coerceEventPreview`) — absent means the gate simply draws no card, which
    * is every hostname document written before #647.
    *
-   * Lives HERE, on the one deliberately world-readable document, because
+   * Lives HERE, on the one deliberately field-allowlisted public document, because
    * `events/{eventId}` requires `signedIn()` and the screen this feeds is the
    * one that gets you signed in. Same reasoning as `edition` and
    * `adultContent`: what it exposes (the Event's name, dates, host first name)
@@ -799,7 +799,7 @@ export interface EventPreviewDay {
   emoji?: string;
 }
 
-/** The world-readable Event slice behind the sign-in postcard (#647). Every
+/** The field-allowlisted public Event slice behind the sign-in postcard (#647). Every
  *  field is display copy, seeded via the Admin SDK; nothing here is an
  *  authorization input. */
 export interface EventPreview {

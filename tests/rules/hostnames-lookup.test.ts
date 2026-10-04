@@ -7,6 +7,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
+import { PUBLIC_HOSTNAME_FIELDS, hasOnlyPublicHostnameFields } from '../../scripts/public-hostname-fields.mjs';
 import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 
 // Covers specs/hostnames-lookup.md — the pre-auth Event lookup (ADR 0009).
@@ -70,11 +71,51 @@ beforeEach(async () => {
 });
 
 describe('firestore.rules — hostnames/{host} pre-auth lookup (hostnames-lookup)', () => {
+  it('Rules field literals match the shared provisioning/read allowlist', () => {
+    const source = readFileSync(RULES_PATH, 'utf8');
+    const helper = source.match(/function publicHostnameData\(data\) \{([\s\S]*?)\n    \}/)?.[1];
+    expect(helper).toBeDefined();
+    const lists = [...helper!.matchAll(/hasOnly\(\[([^\]]*)\]\)/g)]
+      .map(match => [...match[1]!.matchAll(/'([^']+)'/g)].map(entry => entry[1]));
+    expect(lists).toEqual([[...PUBLIC_HOSTNAME_FIELDS.routing, 'preview'], [...PUBLIC_HOSTNAME_FIELDS.preview]]);
+    expect(hasOnlyPublicHostnameFields({ eventId: 'bodega', preview: { eventName: 'Bodega', days: [] } })).toBe(true);
+    expect(hasOnlyPublicHostnameFields({ eventId: 'bodega', preview: { privateEmail: 'private' } })).toBe(false);
+  });
+
   it('an UNAUTHENTICATED client may get a hostname document', async () => {
     // The load-bearing case: resolution happens before sign-in, because the
     // sign-in screen itself needs the Event's Edition to render correctly.
     const snap = await assertSucceeds(getDoc(doc(anon(), `hostnames/${CANONICAL}`)));
     expect(snap.exists()).toBe(true);
+    expect(snap.data()?.eventId).toBe('bodega-bay-2026');
+  });
+
+  it.each([
+    ['root', { contactEmail: 'private@example.test' }],
+    ['preview', { preview: { eventName: 'Public', memberEmails: ['private@example.test'] } }],
+    ['flattened preview', { eventName: 'Public' }],
+  ])('denies the entire anonymous document with unapproved %s fields', async (_label, extra) => {
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      await updateDoc(doc(ctx.firestore(), `hostnames/${CANONICAL}`), extra);
+    });
+    await assertFails(getDoc(doc(anon(), `hostnames/${CANONICAL}`)));
+  });
+
+  it('permits all seven routing and four nested public preview fields', async () => {
+    const preview = { eventName: 'Bodega', dateRange: 'Aug 7–9', hostedBy: 'Kim', days: [{ date: '2026-08-07', title: 'Birds', emoji: '🐦' }] };
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      await updateDoc(doc(ctx.firestore(), `hostnames/${CANONICAL}`), { adultContent: false, preview });
+    });
+    const snap = await assertSucceeds(getDoc(doc(anon(), `hostnames/${CANONICAL}`)));
+    expect(snap.data()?.preview).toEqual(preview);
+    expect(snap.data()?.adultContent).toBe(false);
+  });
+
+  it('preserves authenticated point lookup of a legacy document with extra metadata', async () => {
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      await updateDoc(doc(ctx.firestore(), `hostnames/${CANONICAL}`), { internalNote: 'legacy operator metadata' });
+    });
+    const snap = await assertSucceeds(getDoc(doc(authed('alice'), `hostnames/${CANONICAL}`)));
     expect(snap.data()?.eventId).toBe('bodega-bay-2026');
   });
 

@@ -7,7 +7,7 @@ implemented: false
 
 ## Context
 
-The Event router currently point-gets the world-readable `hostnames/{host}` document through the Firestore REST API with the Firebase web API key. That is least-privilege only while Firestore App Check is not enforced: enforcement rejects a request without a valid App Check token even when Security Rules would allow the read. A Cloudflare Worker is not an attested browser or app instance, so manufacturing an App Check token for it would erase the caller property App Check exists to prove.
+The Event router currently point-gets the public, field-allowlisted `hostnames/{host}` document through the Firestore REST API with the Firebase web API key. That is least-privilege only while Firestore App Check is not enforced: enforcement rejects a request without a valid App Check token even when Security Rules would allow the read. A Cloudflare Worker is not an attested browser or app instance, so manufacturing an App Check token for it would erase the caller property App Check exists to prove.
 
 Giving the Worker a Google service-account credential is not a narrow substitute. Firestore's REST API treats a Google OAuth token as an IAM request which bypasses Security Rules ([Firestore REST authentication](https://firebase.google.com/docs/firestore/use-rest-api)). The permission needed for a point read is `datastore.entities.get`, and Firestore IAM is granted at database/project scope rather than at the `hostnames` collection or a field projection ([Firestore IAM](https://cloud.google.com/firestore/docs/security/iam)). A leaked edge credential could therefore read any known document path in the production database, not only the small public edge projection.
 

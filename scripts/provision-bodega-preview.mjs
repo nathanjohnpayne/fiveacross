@@ -16,6 +16,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { initFirestore } from './seed.mjs';
+import { hasOnlyPublicHostnameFields } from './public-hostname-fields.mjs';
 
 export const BODEGA_EVENT_ID = 'bodega-bay-2026';
 export const BODEGA_PROJECT_ID = 'fiveacross';
@@ -31,8 +32,8 @@ export const BODEGA_PREVIEW_HOSTS = Object.freeze([
 ]);
 
 // Public display copy only. It mirrors the #647 wireframe and has no
-// membership, roster, card, or Prompt-pool data; hostname documents are
-// intentionally world-readable before sign-in (specs/hostnames-lookup.md).
+// membership, roster, card, or Prompt-pool data; only allowlisted hostname documents are
+// readable before sign-in (specs/hostnames-lookup.md).
 export const BODEGA_EVENT_PREVIEW = Object.freeze({
   eventName: 'Weekend in Bodega Bay',
   dateRange: 'Aug 7–9',
@@ -97,6 +98,13 @@ export function planBodegaPreviewProvisioning(hostDocs) {
   const alreadyCorrect = [];
   for (const host of BODEGA_PREVIEW_HOSTS) {
     const data = rows.get(host);
+    // A preview-only update retains every other field. Refuse an unsafe legacy
+    // document instead of silently migrating/removing operator data. Both the
+    // dry-run and transactional apply use this same whole-document boundary.
+    if (!hasOnlyPublicHostnameFields(data) ||
+        !hasOnlyPublicHostnameFields({ ...data, preview: BODEGA_EVENT_PREVIEW })) {
+      throw new Error(`bodega-preview: hostnames/${host} has unapproved public fields. Review a separately authorized migration; no write performed.`);
+    }
     if (isDeepStrictEqual(data.preview, BODEGA_EVENT_PREVIEW)) {
       alreadyCorrect.push(host);
     } else {

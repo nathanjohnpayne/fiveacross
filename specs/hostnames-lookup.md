@@ -5,7 +5,7 @@ status: accepted
 
 # `hostnames/{host}`—the pre-auth Event lookup and its rules (`hostnames-lookup`)
 
-Implements [ADR 0009](../docs/adr/0009-event-resolved-from-hostname.md). One world-readable document per public address, resolvable by `get` and never by `list`, so an application can decide which Event it is serving before it has a signed-in user. Guarded by `tests/rules/hostnames-lookup.test.ts`.
+Implements [ADR 0009](../docs/adr/0009-event-resolved-from-hostname.md). One field-allowlisted public document per address, resolvable by `get` and never by `list`, so an application can decide which Event it is serving before it has a signed-in user. Guarded by `tests/rules/hostnames-lookup.test.ts`.
 
 This ticket owns the collection and its rules only. Consuming it at startup—parsing the hostname, caching the result, canonicalising an alias—is separate work.
 
@@ -23,6 +23,7 @@ This ticket owns the collection and its rules only. Consuming it at startup—pa
 | `canonicalHost` | string | The address this Event is actually served from; equals `{host}` on the canonical document |
 | `edition` | string | Which Edition dresses this address—the only source available early enough to style the sign-in screen |
 | `status` | string | `active` \| `disabled` \| `archived` |
+| `adultContent` | bool | Server-derived pre-auth 18+ posture |
 | `slug` | string | The first label, denormalised for the edge router |
 | `isCanonical` | bool | Whether this document is the canonical address or an alias |
 | `preview` | map (optional) | The sign-in gate's Event-preview slice (#647): `{ eventName, dateRange?, hostedBy?, days?: [{date, title, emoji?}] }`—display copy only, read fail-soft (`coerceEventPreview`, src/eventPreview.ts); absent means the gate draws no card |
@@ -46,7 +47,9 @@ The gate picks ONE Day out of `days`—the first whose `date` is on or after the
 
 ```
 match /hostnames/{host} {
-  allow get: if true;
+  allow get: if signedIn()
+    || !exists(/databases/$(database)/documents/hostnames/$(host))
+    || publicHostnameData(resource.data);
   allow list: if false;
   allow create, update, delete: if false;
 }
@@ -54,7 +57,11 @@ match /hostnames/{host} {
 
 **The get/list split is the safety property, not a stylistic choice.** `get` resolves an address the caller already knows; `list` would enumerate every Event on the platform, converting a set of unguessable addresses into a directory. `allow read` grants both and must not be used here.
 
-**World-readable is deliberate and bounded.** A Slug is an address, not a secret: knowing one grants nothing, because every read of Event data still passes the membership gate. What is exposed is that an Event exists at a hostname the reader already typed, plus its Edition—which the branding on the page announces regardless—plus, when the document carries a `preview` slice (#647), the display copy the sign-in page itself shows to anyone who loads that hostname: the Event's name, its date range, the host's display name, and the Day schedule's titles. That is a real widening of the disclosure relative to the original contract, accepted deliberately with the postcard design (wireframes § "Join—the postcard, not the casino"): every field in the slice is copy the signed-out gate renders on screen, so the document discloses nothing the page does not. Nothing rules-gated may be moved into `preview`; membership, rosters, pools and everything else on the Event document stay behind `signedIn()`.
+**Public field admission (#1419).** The owner [confirmed](https://github.com/nathanjohnpayne/fiveacross/issues/1419#issuecomment-5975989928) seven routing fields (`eventId`, `canonicalHost`, `edition`, `status`, `adultContent`, `slug`, `isCanonical`) and four fields inside the existing optional `preview` map (`eventName`, `dateRange`, `days`, `hostedBy`). No flattening or schedule format change is introduced. `scripts/public-hostname-fields.mjs` is the pure shared allowlist for provisioning and read tests; the Rules runtime cannot import JavaScript, so a parity test pins its literals to that constant.
+
+Firestore reads whole documents: an unexpected root or preview key denies the entire anonymous point read, including permitted fields; it does not redact a field or merely hide it in the UI. Existing signed-in point reads remain allowed, missing documents still return `exists() == false`, and list/client-write denial is unchanged. Value coercion remains with the existing routing and preview consumers; this amendment limits field names rather than introducing a new schedule or routing-value policy.
+
+**Public preview is deliberate and bounded.** A Slug is an address, not a secret: knowing one grants nothing, because every read of Event data still passes the membership gate. What is exposed is that an Event exists at a hostname the reader already typed, plus its Edition—which the branding on the page announces regardless—plus, when the document carries a `preview` slice (#647), the display copy the sign-in page itself shows to anyone who loads that hostname: the Event's name, its date range, the host's display name, and the Day schedule's titles. That is a real widening of the disclosure relative to the original contract, accepted deliberately with the postcard design (wireframes § "Join—the postcard, not the casino"): every field in the slice is copy the signed-out gate renders on screen, so the document discloses nothing the page does not. Nothing rules-gated may be moved into `preview`; membership, rosters, pools and everything else on the Event document stay behind `signedIn()`.
 
 **No client writes at all**, including admins. The mapping is authoritative routing state across a global namespace, where no per-Event admin has authority; a writable mapping would let a client point an existing hostname at an Event it should not see, or squat an address before its Event exists. Only the Admin SDK populates it.
 
@@ -74,7 +81,7 @@ Four lifecycle writes replace a hostname document rather than patching it: that 
 
 ## Bodega postcard provisioning
 
-The Bodega sign-in postcard is public display copy on the same pre-auth lookup; it must exist on **every serving Bodega hostname**, never only on the canonical host. `scripts/provision-bodega-preview.mjs` is the controlled Admin-SDK maintenance path. It validates the fixed live set (`bodega-bay.fiveacross.app`, `bodega-bay.vacaybingo.com`, and `fiveacross.app`) before it writes anything, refuses missing, inactive, or repointed documents, and applies only `preview` in one transaction. It never creates a routing document or changes `eventId`, `status`, or canonical metadata.
+The Bodega sign-in postcard is public display copy on the same pre-auth lookup; it must exist on **every serving Bodega hostname**, never only on the canonical host. `scripts/provision-bodega-preview.mjs` is the controlled Admin-SDK maintenance path. It validates the fixed live set (`bodega-bay.fiveacross.app`, `bodega-bay.vacaybingo.com`, and `fiveacross.app`) before it writes anything, refuses missing, inactive, repointed or unapproved-field documents, and applies only `preview` in one transaction. It never creates a routing document or changes `eventId`, `status`, or canonical metadata.
 
 Run its dry run and then its explicit apply **before** deploying the postcard UI:
 
@@ -113,3 +120,7 @@ Merge the reviewed migration code before applying it. Keep the script afterward 
 ## Test coverage
 
 `tests/rules/hostnames-lookup.test.ts` (rules emulator, `npm run test:rules`)—its own `projectId` so `clearFirestore()` cannot race the other rules suites under Vitest's file parallelism, matching the convention in `w1-attestation.test.ts`. Seeds fixture documents through `withSecurityRulesDisabled` (the Admin-SDK stand-in), then exercises each arm above.
+
+## Deployment acceptance for the public-field amendment
+
+Source tests are not deployed-state evidence. Before separately authorized Rules rollout, inventory complete serving hostname documents in the affected projects (not a field-masked projection), compare their root/preview keys to the shared allowlist, and preserve routing equivalence. Legacy extra metadata—including `root`/`pathNamespace` control metadata—will prevent an anonymous read under this contract. The provisioner refuses these documents rather than stripping or moving operator data automatically. Any required relocation/removal is a separately authorized data migration; no live migration is performed by this source change. Deploy Rules and affected source artifacts only with separate authorization, then read back ordinary routes/aliases, missing-host behavior, accepted preview and whole-document denial. The accepted public design is not a claim that the historical scanner finding was a code defect.

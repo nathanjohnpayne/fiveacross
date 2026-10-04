@@ -3,7 +3,7 @@ status: accepted
 implemented: true
 ---
 
-# The Event is resolved from the hostname through a world-readable `hostnames/{host}` lookup
+# The Event is resolved from the hostname through a public `hostnames/{host}` lookup
 
 > **Implemented in #542 (rules) and #543 (resolver).** A multi-Event build resolves its Event from `window.location.hostname` before first paint; a single-Event build still uses build-time `VITE_EVENT_ID` for routing and does not consult the lookup for Event identity. Every build shape may still read and watch its hostname document for the server-derived 18+ posture (ADR 0012). The membership gate referred to below remains a target contract, not a property of the current rules.
 >
@@ -12,6 +12,10 @@ implemented: true
 `EVENT_ID` was a build-time constant (`src/firebase.ts`), so one bundle served exactly one Event. Serving many Events from wildcard subdomains means resolving the Event **before** the app has an authenticated user—which rules out reading the Event doc itself, since that read requires `signedIn()`. The decision is a deliberately **world-readable** `hostnames/{host}` collection: one document per public address, holding `eventId`, `canonicalHost`, `edition`, and `status`. Keying by full hostname (rather than by Slug) makes the PRD's "exactly one canonical hostname, plus validated aliases" directly representable—two documents can point at one Event, each naming that Event's canonical host. The Bodega Event is addressed at both `bodega-bay.vacaybingo.com` and `bodega-bay.fiveacross.app`; it temporarily carried two self-canonical documents during the domain migration, which would split analytics once hostname-resolved deployment activates that dimension. That incident is why the accepted steady state requires one `isCanonical: true` document and every alias to name it. The shape also gives the edge Worker and client one server-backed mapping to revalidate against.
 
 A world-readable collection in an app whose intended posture is membership isolation looks wrong until you know that **a Slug is not a secret**. Knowing an address grants nothing; after membership enforcement lands, every read of Event data must still pass that gate.
+
+## Public-field amendment (#1419)
+
+The owner-approved public contract is seven routing fields plus four fields inside the existing `preview` map; `specs/hostnames-lookup.md` enumerates them. Anonymous reads fail closed for the whole document if it carries an unapproved root or preview key. Signed-in point reads and missing-document responses are preserved; list and client writes stay denied. Complete deployed inventory and any legacy metadata relocation require separate authorization before rollout. This amends the historical unconditional public-get rule below without changing the resolution/cache strategy.
 
 ## Considered options
 
@@ -57,7 +61,7 @@ Four refinements the review surfaced, each stated because the naive version is t
 
 ## Consequences
 
-- Rules are `allow get: if true; allow list: if false`—resolvable, never enumerable.
+- Rules permit anonymous point lookup only for allowlisted documents (or missing hosts), preserve signed-in point reads and deny `list`—resolvable, never enumerable.
 - `edition` on this document brands the **pre-auth shell** (`src/editions.ts`): the signed-out gate's wordmark, its one-line description, and its offline note. This is the surface that most needs it and the one an Event-doc answer arrives too late for—`events/{eventId}` requires `signedIn()`, so the Event doc cannot brand the screen whose job is to get you signed in.
 - `adultContent` on the same document is a server-derived, monotone pre-auth posture, not routing identity and not client-owned configuration. ADR 0012 owns its derivation, fail direction, and live watcher.
 - The same table brands the **browser chrome** (#586)—document title, iOS home-screen label, PWA manifest names—but only a single-Event build can bake it, because `index.html` and the manifest are built once and the lookup answers per hostname. A hostname-resolved build corrects the title and the iOS label in the DOM after resolution and takes its manifest from the edge Worker (#546); the manifest is fetched as a file at install time, so it is the one part of the identity resolution cannot repair on its own.
