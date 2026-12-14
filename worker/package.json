@@ -13,7 +13,7 @@
     "versions:upload": "wrangler versions upload"
   },
   "devDependencies": {
-    "miniflare": "4.20260730.0",
+    "miniflare": "5.20261208.1",
     "wrangler": "^4.173.1"
   },
   "overrides": {
