@@ -198,7 +198,7 @@ describe('Firebase handoff commit Worker adapter', () => {
   // persistence object's `type`, the explicit hierarchy's fallback destination
   // (in-memory, never browser storage) and error propagation,
   // the persist-then-assign order inside `updateCurrentUser` (assign-then-persist
-  // before 1.13.13), IndexedDB writes resolving on their transaction's `complete`,
+  // before 1.13.13), stored-user writes resolving on their transaction's `complete`,
   // and how a page learns of another context's write. Do NOT bump
   // these literals to match a dependency PR. Diff the two `@firebase/auth`
   // builds, confirm each property, then record the new audit in
