@@ -326,11 +326,17 @@ describe('AdminSheet dismissal contract (specs/admin-console-ia.md)', () => {
   it('a swipe-down on the header dismisses; a short drag does not', () => {
     renderAt('/more/admin/schedule');
     const head = document.querySelector('.admin-sheet-head') as HTMLElement;
-    // jsdom lacks a full PointerEvent — dispatch MouseEvent-backed pointer
-    // events (via fireEvent, so React state updates flush) so clientY rides.
+    // Dispatch MouseEvent-backed pointer events (via fireEvent, so React state
+    // updates flush) so clientY rides. A synthetic event has no active pointer
+    // behind it, and jsdom >= 31.2 implements setPointerCapture and throws
+    // NotFoundError for one, as a browser would. A real press always has an
+    // active pointer, so stand in for the capture and assert it is requested.
+    const capture = vi.fn();
+    head.setPointerCapture = capture;
     const drag = (type: string, clientY: number) =>
       fireEvent(head, new MouseEvent(type, { bubbles: true, clientY }));
     drag('pointerdown', 40);
+    expect(capture).toHaveBeenCalledTimes(1);
     drag('pointerup', 70); // 30px — below the 80px threshold
     expect(at()).toBe('/more/admin/schedule');
     drag('pointerdown', 40);
