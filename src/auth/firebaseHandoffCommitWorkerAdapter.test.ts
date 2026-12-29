@@ -197,19 +197,20 @@ describe('Firebase handoff commit Worker adapter', () => {
   // source-level Firebase Auth behaviour that no public type pins: the exported
   // persistence object's `type`, the explicit hierarchy's fallback destination
   // (in-memory, never browser storage) and error propagation,
-  // the assign-then-persist order inside `updateCurrentUser`, and the IndexedDB
-  // helpers resolving a request before its transaction completes. Do NOT bump
+  // the persist-then-assign order inside `updateCurrentUser` (assign-then-persist
+  // before 1.13.13), IndexedDB writes resolving on their transaction's `complete`,
+  // and how a page learns of another context's write. Do NOT bump
   // these literals to match a dependency PR. Diff the two `@firebase/auth`
   // builds, confirm each property, then record the new audit in
   // `specs/auth-handoff-client.md` (the pinned-SDK paragraphs in § Leg 3) in the
-  // same edit, so the next bump inherits the trail. Last audited after #2020
-  // (13.1.0 / 1.13.8 -> 13.2.0 / 1.13.9); previously under #1996, #1898 and
-  // #1230.
+  // same edit, so the next bump inherits the trail. Last audited under #2079
+  // (13.2.0 / 1.13.9 -> 13.5.1 / 1.13.13), which found behaviour changes the owner
+  // accepted; previously under #2032, #1996, #1898 and #1230.
   it('pins the Firebase Auth implementation whose persistence boundary is audited', () => {
     const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')) as {
       packages: Record<string, { version?: string }>;
     };
-    expect(lock.packages['node_modules/firebase']?.version).toBe('13.2.0');
-    expect(lock.packages['node_modules/@firebase/auth']?.version).toBe('1.13.9');
+    expect(lock.packages['node_modules/firebase']?.version).toBe('13.5.1');
+    expect(lock.packages['node_modules/@firebase/auth']?.version).toBe('1.13.13');
   });
 });
