@@ -80,7 +80,7 @@
     "esbuild": "0.28.2",
     "fake-indexeddb": "^6.2.9",
     "firebase-admin": "^14.7.0",
-    "firebase-tools": "^15.39.0",
+    "firebase-tools": "^16.0.1",
     "google-auth-library": "^11.4.1",
     "ignore": "7.0.18",
     "jsdom": "^31.3.0",
