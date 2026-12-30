@@ -13,7 +13,7 @@
 # or a Homebrew keg, in that order, and prepend it to PATH.
 #
 # The second contract (tests 6 and 7): running is not sufficient either.
-# firebase-tools rejects Java majors below 21, so a runnable java 17 is a
+# firebase-tools rejects Java majors below 25, so a runnable java 21 is a
 # candidate ensure_java must step over rather than accept — every branch
 # checks the reported major, not just the exit status.
 #
@@ -42,13 +42,13 @@ pass() { echo "PASS: $*"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $*" >&2; FAIL=$((FAIL + 1)); }
 
 # make_java DIR OK [MAJOR] — writes DIR/java: exits 0 and prints a real
-# JDK's version banner for major MAJOR (default 21) if OK=1, or mimics the
+# JDK's version banner for major MAJOR (default 25) if OK=1, or mimics the
 # macOS /usr/bin/java stub (exits 1, names the wrong problem) if OK=0. The
 # banner shape matches a real `java -version` — the version on stderr, the
 # major inside the first quoted field — because that is what ensure_java
 # parses.
 make_java() {
-  dir="$1"; ok="$2"; major="${3:-21}"
+  dir="$1"; ok="$2"; major="${3:-25}"
   mkdir -p "$dir"
   if [ "$ok" = "1" ]; then
     cat >"$dir/java" <<STUB
@@ -147,11 +147,11 @@ fi
 # ---------------------------------------------------------------------------
 # Test 4 (the exact #1018 scenario): no JAVA_HOME, the locator fails to
 # resolve anything, but a Homebrew keg-only openjdk is present. This is the
-# reported machine shape — brew install openjdk@21 without linking it.
+# reported machine shape — brew install openjdk@25 without linking it.
 # ---------------------------------------------------------------------------
 echo "--- Test 4: keg-only Homebrew openjdk found when JAVA_HOME/locator give nothing"
 STUB3="$WORKDIR/t4-stub"; make_java "$STUB3" 0
-KEG="$WORKDIR/t4-opt-homebrew/opt/openjdk@21/bin"; make_java "$KEG" 1
+KEG="$WORKDIR/t4-opt-homebrew/opt/openjdk@25/bin"; make_java "$KEG" 1
 DEAD_LOCATOR="$WORKDIR/t4-dead-java_home"
 cat >"$DEAD_LOCATOR" <<'STUB'
 #!/usr/bin/env bash
@@ -202,25 +202,25 @@ ERR=$(
 RC=$?
 set -e
 case "$ERR" in
-  *"brew install openjdk@21"*) MSG_OK=1 ;;
+  *"brew install openjdk@25"*) MSG_OK=1 ;;
   *) MSG_OK=0 ;;
 esac
 if [ "$RC" != 0 ] && [ "$MSG_OK" = 1 ]; then
   pass "fails closed (rc=$RC) and names the install fix"
 else
-  fail "expected non-zero rc with an openjdk@21 install hint; got rc=$RC err=[$ERR]"
+  fail "expected non-zero rc with an openjdk@25 install hint; got rc=$RC err=[$ERR]"
 fi
 
 # ---------------------------------------------------------------------------
-# Test 6 (Codex P2, PR #1241): the ambient java RUNS but is a 17 — below the
-# major firebase-tools accepts — while a 21 keg is installed. Exit status
-# alone would accept the 17 and hand firebase a JDK it refuses to boot on,
-# so ensure_java has to read the reported major, reject it, and keep going
-# to the keg.
+# Test 6 (Codex P2, PR #1241): the ambient java RUNS but is a 21 — the floor
+# through firebase-tools 15, below the 25 that 16 accepts — while a 25 keg
+# is installed. Exit status alone would accept the 21 and hand firebase a
+# JDK it refuses to boot on, so ensure_java has to read the reported major,
+# reject it, and keep going to the keg.
 # ---------------------------------------------------------------------------
-echo "--- Test 6: runnable but too-old ambient java is skipped for a 21 keg"
-OLD_AMBIENT="$WORKDIR/t6-ambient17"; make_java "$OLD_AMBIENT" 1 17
-KEG21="$WORKDIR/t6-opt-homebrew/opt/openjdk@21/bin"; make_java "$KEG21" 1 21
+echo "--- Test 6: runnable but too-old ambient java is skipped for a 25 keg"
+OLD_AMBIENT="$WORKDIR/t6-ambient21"; make_java "$OLD_AMBIENT" 1 21
+KEG25="$WORKDIR/t6-opt-homebrew/opt/openjdk@25/bin"; make_java "$KEG25" 1 25
 DEAD_LOCATOR3="$WORKDIR/t6-dead-java_home"
 cat >"$DEAD_LOCATOR3" <<'STUB'
 #!/usr/bin/env bash
@@ -239,21 +239,21 @@ OUT=$(
 )
 RC=$?
 set -e
-if [ "$RC" = 0 ] && [ "$OUT" = "PATH_HEAD=$KEG21" ]; then
-  pass "java 17 on PATH rejected on version; the 21 keg found and prepended"
+if [ "$RC" = 0 ] && [ "$OUT" = "PATH_HEAD=$KEG25" ]; then
+  pass "java 21 on PATH rejected on version; the 25 keg found and prepended"
 else
-  fail "expected rc=0 PATH_HEAD=$KEG21; got rc=$RC out=[$OUT]"
+  fail "expected rc=0 PATH_HEAD=$KEG25; got rc=$RC out=[$OUT]"
 fi
 
 # ---------------------------------------------------------------------------
-# Test 7 (Codex P2, PR #1241): a 17-only machine. Nothing anywhere meets the
+# Test 7 (Codex P2, PR #1241): a 21-only machine. Nothing anywhere meets the
 # floor, so ensure_java must fail closed and say which floor — a message
 # that only said "no working Java" would send someone hunting a problem they
 # do not have, since their java runs fine.
 # ---------------------------------------------------------------------------
-echo "--- Test 7: 17 is the newest JDK anywhere → fails naming the 21 floor"
-OLD_ONLY="$WORKDIR/t7-ambient17"; make_java "$OLD_ONLY" 1 17
-OLD_KEG="$WORKDIR/t7-opt-homebrew/opt/openjdk@17/bin"; make_java "$OLD_KEG" 1 17
+echo "--- Test 7: 21 is the newest JDK anywhere → fails naming the 25 floor"
+OLD_ONLY="$WORKDIR/t7-ambient21"; make_java "$OLD_ONLY" 1 21
+OLD_KEG="$WORKDIR/t7-opt-homebrew/opt/openjdk@21/bin"; make_java "$OLD_KEG" 1 21
 DEAD_LOCATOR4="$WORKDIR/t7-dead-java_home"
 cat >"$DEAD_LOCATOR4" <<'STUB'
 #!/usr/bin/env bash
@@ -275,13 +275,13 @@ set -e
 FLOOR_OK=0
 BREW_OK=0
 PORTABLE_OK=0
-case "$ERR" in *"JDK 21+"*) FLOOR_OK=1 ;; esac
-case "$ERR" in *"brew install openjdk@21"*) BREW_OK=1 ;; esac
+case "$ERR" in *"JDK 25+"*) FLOOR_OK=1 ;; esac
+case "$ERR" in *"brew install openjdk@25"*) BREW_OK=1 ;; esac
 case "$ERR" in *"Temurin"*) PORTABLE_OK=1 ;; esac
 if [ "$RC" != 0 ] && [ "$FLOOR_OK" = 1 ] && [ "$BREW_OK" = 1 ] && [ "$PORTABLE_OK" = 1 ]; then
-  pass "fails closed (rc=$RC) naming the 21 floor, a non-Homebrew route, and the brew one-liner"
+  pass "fails closed (rc=$RC) naming the 25 floor, a non-Homebrew route, and the brew one-liner"
 else
-  fail "expected non-zero rc naming JDK 21+, Temurin and brew install openjdk@21; got rc=$RC err=[$ERR]"
+  fail "expected non-zero rc naming JDK 25+, Temurin and brew install openjdk@25; got rc=$RC err=[$ERR]"
 fi
 
 echo

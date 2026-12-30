@@ -10,19 +10,21 @@
 # `/usr/bin/java` stub that exits 1 the moment it's actually invoked ("The
 # operation couldn't be completed. Unable to locate a Java Runtime.").
 # Homebrew's openjdk formulae are keg-only — never symlinked into
-# /opt/homebrew/bin — so `brew install openjdk@21` alone does not put a
+# /opt/homebrew/bin — so `brew install openjdk@25` alone does not put a
 # working `java` on PATH either. A presence check (`command -v java`)
 # therefore reports success on exactly the machines that have no runnable
 # JDK; only running `java -version` tells the truth.
 #
 # Running it is still not enough, though: a runnable but OLD java is just a
-# slower way to fail. firebase-tools pins the floor at major 21 —
+# slower way to fail. firebase-tools pins the floor at major 25 —
 # node_modules/firebase-tools/lib/emulator/commandUtils.js sets
-# MIN_SUPPORTED_JAVA_MAJOR_VERSION = 21, and controller.js throws
+# MIN_SUPPORTED_JAVA_MAJOR_VERSION = 25 as of firebase-tools 16 (it was 21
+# through 15.x, so 25 satisfies both), and controller.js throws
 # JAVA_DEPRECATION_WARNING ("firebase-tools no longer supports Java version
-# before 21. Please install a JDK at version 21 or above...") below it — so
-# a machine with java 17 on PATH and a 21 keg installed has a perfectly
-# usable JDK that a runnability-only probe would step straight past. Every
+# before 25...") below it; the Firestore emulator it ships (v1.23.0) needs a
+# 25 JRE as well — so a machine with java 21 on PATH and a 25 keg installed
+# has a perfectly usable JDK that a runnability-only probe would step
+# straight past. Every
 # candidate below is therefore checked for BOTH: it must run, and it must
 # report ENSURE_JAVA_MIN_MAJOR or newer. A rejected candidate is removed
 # from PATH again before the next one is tried.
@@ -40,13 +42,14 @@
 #   3. `/usr/libexec/java_home -v <min>+` (macOS's own JDK locator)
 #   4. Homebrew keg-only installs, under both prefixes (/opt/homebrew on
 #      Apple silicon, /usr/local on Intel). The two common landing spots
-#      come first — openjdk@21 and the unversioned (latest) openjdk, the
-#      order scripts/marketing-shots.sh used before it moved onto this
-#      helper — and a trailing openjdk*/bin wildcard catches a keg this
-#      list does not name yet (a future openjdk@26, say). The wildcard
-#      expands in collation order, so a stale openjdk@11 keg is reached
-#      before a named-but-unlisted newer one; that is harmless now only
-#      because the version check rejects the 11 and the loop keeps going.
+#      come first — openjdk@25 and the unversioned (latest) openjdk; the
+#      order (versioned keg, then latest) is the one
+#      scripts/marketing-shots.sh used before it moved onto this helper —
+#      and a trailing openjdk*/bin wildcard catches a keg this list does
+#      not name yet (a future openjdk@29, say). The wildcard
+#      expands in collation order, so a stale openjdk@11 or openjdk@21 keg
+#      is reached before a named-but-unlisted newer one; that is harmless
+#      only because the version check rejects it and the loop keeps going.
 #
 # Env overrides (test seams — tests/test_ensure_java.sh points these at a
 # fake locator/keg tree under a tmp dir so no real system state is
@@ -63,7 +66,7 @@ set -euo pipefail
 
 # The floor firebase-tools enforces (see the header). Bumping this is the
 # one edit needed when firebase-tools raises it again.
-ENSURE_JAVA_MIN_MAJOR=21
+ENSURE_JAVA_MIN_MAJOR=25
 
 # _ensure_java_major — print the major version of whichever `java` is first
 # on PATH right now, or fail if it does not run or prints no parsable
@@ -71,7 +74,7 @@ ENSURE_JAVA_MIN_MAJOR=21
 _ensure_java_major() {
   local banner major
   banner="$(java -Duser.language=en -version 2>&1)" || return 1
-  # The banner reads `openjdk version "21.0.8" 2025-07-15`. Take the digits
+  # The banner reads `openjdk version "25.0.1" 2025-10-21`. Take the digits
   # immediately after `version "` — the same field firebase-tools parses
   # with /version "([1-9][0-9]*)/. A pre-9 JDK reports "1.8.0_292", which
   # yields 1: below the floor, which is the correct verdict.
@@ -129,8 +132,8 @@ ensure_java() {
   fi
 
   local kegs="${ENSURE_JAVA_KEG_GLOBS:-\
-/opt/homebrew/opt/openjdk@21/bin /opt/homebrew/opt/openjdk/bin \
-/usr/local/opt/openjdk@21/bin /usr/local/opt/openjdk/bin \
+/opt/homebrew/opt/openjdk@25/bin /opt/homebrew/opt/openjdk/bin \
+/usr/local/opt/openjdk@25/bin /usr/local/opt/openjdk/bin \
 /opt/homebrew/opt/openjdk*/bin /usr/local/opt/openjdk*/bin}"
   local keg
   for keg in $kegs; do
@@ -147,6 +150,6 @@ ensure_java() {
 
   echo "ensure_java: no usable Java runtime found (on every candidate, java -version either failed to run or reported a major below ${ENSURE_JAVA_MIN_MAJOR})." >&2
   echo "The Firestore emulator needs a JDK ${ENSURE_JAVA_MIN_MAJOR}+: firebase-tools refuses to start it on anything older." >&2
-  echo "Install one from your platform's package manager or a vendor build such as Temurin (https://adoptium.net/temurin/releases/); on a Mac with Homebrew: brew install openjdk@21" >&2
+  echo "Install one from your platform's package manager or a vendor build such as Temurin (https://adoptium.net/temurin/releases/); on a Mac with Homebrew: brew install openjdk@${ENSURE_JAVA_MIN_MAJOR}" >&2
   return 1
 }
