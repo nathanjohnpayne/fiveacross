@@ -14,8 +14,10 @@ import { fingerprintHandoffSession } from './auth/handoffSessionFingerprint';
  * an Auth instance. Keep Firebase's browser default persistence hierarchy here:
  * IndexedDB, then localStorage, then sessionStorage. Direct hosts historically
  * relied on those fallbacks. The handoff path proves writable IndexedDB before
- * loading this module, so its page Auth still selects the same IndexedDB slot
- * the Worker commits without narrowing ordinary browser compatibility.
+ * loading this module, so its page Auth normally selects the same IndexedDB
+ * slot the Worker commits without narrowing ordinary browser compatibility.
+ * Firebase still runs its own availability probe: if that times out, page Auth
+ * can fall back, miss the commit, and end in reload-only recovery.
  */
 export const auth = getAuth(app);
 
