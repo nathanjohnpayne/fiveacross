@@ -9,7 +9,7 @@ import {
 } from "node:crypto";
 import { build } from "esbuild";
 import { afterEach, describe, expect, it } from "vitest";
-import { Log, LogLevel, Miniflare } from "miniflare";
+import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from "miniflare";
 import {
   publishRouterReplica,
   type RouterReplicaDesired,
@@ -161,7 +161,7 @@ describe("private registry tracer", () => {
       `,
       "private-tracer-harness.ts",
     );
-    const instance = new Miniflare({
+    const instance = new Miniflare(convertV4MiniflareOptions({
       log: new Log(LogLevel.NONE),
       workers: [
         {
@@ -197,7 +197,7 @@ describe("private registry tracer", () => {
           },
         },
       ],
-    });
+    }));
     instances.push(instance);
     const registry = await instance.getWorker("private-tracer-registry");
     let exactBody = "";

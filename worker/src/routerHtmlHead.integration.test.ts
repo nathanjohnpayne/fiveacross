@@ -22,10 +22,9 @@
 // this.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Log, LogLevel, Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 // `edition-brands` / `html-head-identity`, NOT `editions`: this program has no
 // DOM lib and no `vite/client`, which is the split both modules exist for.
 import { brandFor } from '../../src/edition-brands';
@@ -95,8 +94,14 @@ export default { fetch: () => new Response('control plane', { status: 404 }) };
  * under `content-encoding: gzip` and `vary: accept-encoding`. All three are
  * the origin telling the truth about its own baked document, which is exactly
  * why none of them may reach a client whose hostname resolves to a different
- * Edition. Every response echoes the `accept-encoding` it was asked with, so a
- * test can read what the router negotiated rather than infer it.
+ * Edition. Every response echoes the `accept-encoding` it was asked with.
+ *
+ * That echo is what the RUNTIME sent, not what the router set. Since Miniflare
+ * 5 an outbound fetch always asks the origin for `gzip, br`, and the runtime
+ * decodes the answer when the Worker's own `accept-encoding` does not accept
+ * it. So `identity` is observable here only through its effect: the router
+ * reads markup, and the rewrite lands. `router.test.ts` pins the header itself
+ * on the injected seam.
  */
 const INDEX_ETAG = '"origin-index"';
 const ASSET_ETAG = '"origin-asset"';
@@ -173,6 +178,8 @@ export default {
         new Response(bytes).body.pipeThrough(new CompressionStream('gzip')),
         {
           status: 200,
+          // The body is already gzip. Without this the runtime encodes it again.
+          encodeBody: 'manual',
           headers: {
             'content-type': 'text/html; charset=utf-8',
             'content-encoding': 'gzip',
@@ -218,7 +225,7 @@ afterEach(async () => {
 });
 
 function miniflare(): Miniflare {
-  const instance = new Miniflare({
+  const instance = new Miniflare(convertV4MiniflareOptions({
     workers: [
       {
         name: 'router',
@@ -244,7 +251,7 @@ function miniflare(): Miniflare {
       },
     ],
     log: new Log(LogLevel.NONE),
-  });
+  }));
   instances.push(instance);
   return instance;
 }
@@ -418,13 +425,15 @@ describe('the head rewrite, on the runtime rather than on a seam', () => {
     // a bodyless response is refused by the rewrite — leaving the crawler on
     // the Edition metadata it already had. One predicate now decides the
     // validators and the encoding together, so this fetch reaches the origin
-    // carrying neither validator and asking for `identity`.
+    // carrying neither validator, and the router reads its answer as markup.
     const response = await request(miniflare(), VACAY_ALTERNATE, '/', {
       headers: { ...(CRAWLER_FETCH.headers as Record<string, string>), ...CONDITIONAL_VALIDATORS },
     });
 
     expect(response.status).toBe(200);
-    expect(response.headers.get('x-origin-accept-encoding')).toBe('identity');
+    // The origin really was offered gzip and took it, so the branding below is
+    // evidence that the router was handed decoded markup.
+    expect(response.headers.get('x-origin-accept-encoding')).toContain('gzip');
     const html = await response.text();
     expect(metaContent(html, 'property', 'og:site_name')).toBe(brandFor('vacay').documentTitle);
     expect(metaContent(html, 'name', 'theme-color')).toBe(
@@ -444,7 +453,7 @@ describe('the head rewrite, on the runtime rather than on a seam', () => {
     expect(response.headers.get('etag')).toBe(ASSET_ETAG);
   });
 
-  it('brands a document the origin would have gzipped, because the subrequest asked for identity', async () => {
+  it('brands a document the origin gzipped, because the subrequest asked for identity', async () => {
     // The defect this case exists for: a browser navigation carries
     // `accept-encoding: gzip, br`, and a router that forwards it unchanged
     // hands `HTMLRewriter` compressed bytes. The parser finds no `<meta>` in
@@ -455,7 +464,9 @@ describe('the head rewrite, on the runtime rather than on a seam', () => {
     const response = await request(instance, VACAY_ALTERNATE, '/', BROWSER_NAVIGATION);
 
     expect(response.status).toBe(200);
-    expect(response.headers.get('x-origin-accept-encoding')).toBe('identity');
+    // The origin really was offered gzip and took it, so the branding below is
+    // evidence that the router was handed decoded markup.
+    expect(response.headers.get('x-origin-accept-encoding')).toContain('gzip');
     const html = await response.text();
     expect(metaContent(html, 'property', 'og:url')).toBe(`https://${VACAY_ALTERNATE}/`);
     expect(metaContent(html, 'name', 'theme-color')).toBe(
@@ -497,7 +508,7 @@ describe('the head rewrite, on the runtime rather than on a seam', () => {
       const response = await request(miniflare(), VACAY_ALTERNATE, path, CRAWLER_FETCH);
 
       expect(response.status).toBe(200);
-      expect(response.headers.get('x-origin-accept-encoding'), path).toBe('identity');
+      expect(response.headers.get('x-origin-accept-encoding'), path).toContain('gzip');
       const html = await response.text();
       expect(metaContent(html, 'property', 'og:url'), path).toBe(`https://${VACAY_ALTERNATE}/`);
       expect(metaContent(html, 'name', 'theme-color'), path).toBe(
@@ -510,7 +521,7 @@ describe('the head rewrite, on the runtime rather than on a seam', () => {
     },
   );
 
-  it('relays a document asked for as JSON rather than parsing its compressed bytes', async () => {
+  it('relays a document asked for as JSON rather than rewriting it', async () => {
     // What is left outside the encoding rule, pinned rather than left to be
     // discovered: a client that named a media type, and named one that is not
     // HTML. It is not a crawler and not a browser navigation, so its
@@ -527,12 +538,10 @@ describe('the head rewrite, on the runtime rather than on a seam', () => {
     // with rather than the one this hostname resolves to.
     expect(response.headers.get('etag')).toBe(INDEX_ETAG);
     expect(response.headers.get('vary')).toBe('Accept-Encoding');
-    // The origin's own compressed bytes, relayed. Read as gzip deliberately:
-    // the claim is that the body is still the encoded representation the
-    // origin produced, not markup a parser was handed and quietly failed on.
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    expect([bytes[0], bytes[1]]).toEqual([0x1f, 0x8b]);
-    const html = Buffer.from(gunzipSync(bytes)).toString('utf8');
+    // This client offered no `accept-encoding`, so the runtime decodes the
+    // relayed body on the way out. The Edition is what separates a relay from a
+    // rewrite: it is still the one the bundle was baked for.
+    const html = await response.text();
     expect(metaContent(html, 'property', 'og:site_name')).toBe(brandFor('gcb').documentTitle);
   });
 
