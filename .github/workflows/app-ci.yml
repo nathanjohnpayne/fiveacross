@@ -46,7 +46,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           # 24: the @firebase/* component packages firebase 13 resolves (app,
           # auth, firestore, storage, rules-unit-testing) declare
@@ -205,7 +205,7 @@ jobs:
       # step after it restores the repository runtime for the @firebase/*
       # emulator suites.
       - name: Use the Functions runtime (Node 24)
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
 
@@ -213,19 +213,22 @@ jobs:
         run: npm run test:functions
 
       - name: Restore the repository runtime (Node 24)
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
 
       # The Firestore emulator is a Java process; rules tests boot it via
       # `firebase emulators:exec`. Java comes from setup-java; the Firebase
       # CLI is a devDependency (firebase-tools), so the `npm ci` above already
-      # put the `firebase` binary on npm's script PATH.
+      # put the `firebase` binary on npm's script PATH. 25 is the floor
+      # firebase-tools 16 and its Firestore emulator (v1.23.0) enforce; 15.x
+      # accepted 21, so 25 runs both. It matches ENSURE_JAVA_MIN_MAJOR in
+      # scripts/lib/ensure-java.sh.
       - name: Set up Java (Firestore emulator runtime)
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Firestore rules tests (emulator)
         run: npm run test:rules

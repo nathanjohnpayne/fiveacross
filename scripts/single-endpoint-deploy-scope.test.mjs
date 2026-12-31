@@ -3923,7 +3923,12 @@ describe("round-18 fresh evidence: the execution the deploy will actually run", 
       {
         source:
           'import { spawn } from "node:child_process";\n' +
-          'spawn("sleep", ["3"], { stdio: "ignore" }).unref();\n' +
+          // Long enough that it is unambiguously still running when the SDK
+          // process exits; the group kill at settle is what ends it. Three
+          // seconds was not: `fetch` holds its keep-alive connection open for
+          // about that long after `quitquitquit`, so the generator and the
+          // server finished together and which was seen first was a coin toss.
+          'spawn("sleep", ["30"], { stdio: "ignore" }).unref();\n' +
           endpoint("daily"),
       },
       async (configPath) => {
