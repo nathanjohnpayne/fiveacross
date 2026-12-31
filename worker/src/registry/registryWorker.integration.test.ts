@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Log, LogLevel, Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import type { RouterReplicaDesired } from './contracts';
 import type { ProbeObservation, ProbePrincipal } from './probe';
 import type { RecoveryRequest, SourceAudit, WafEvidence } from './recovery';
@@ -56,7 +56,7 @@ afterEach(async () => {
 });
 
 function miniflare(): Miniflare {
-  const instance = new Miniflare({
+  const instance = new Miniflare(convertV4MiniflareOptions({
     compatibilityDate: '2026-07-30',
     modules: [
       { type: 'ESModule', path: 'entry.mjs', contents: wrapper },
@@ -70,7 +70,7 @@ function miniflare(): Miniflare {
       },
     },
     log: new Log(LogLevel.NONE),
-  });
+  }));
   instances.push(instance);
   return instance;
 }
